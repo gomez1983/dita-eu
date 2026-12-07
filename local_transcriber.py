@@ -11,6 +11,8 @@ import wave
 
 import numpy as np
 
+from vocabulary import VocabularyFilter
+
 # Tamanhos oferecidos ao usuário (tamanho aproximado do download, em MB).
 MODEL_SIZES = {
     "base": 145,
@@ -66,9 +68,11 @@ def _wav_to_float32(audio_bytes: bytes) -> np.ndarray:
 class LocalTranscriber:
     """Transcritor offline. O modelo é carregado uma única vez e reaproveitado."""
 
-    def __init__(self, model_size: str = DEFAULT_MODEL_SIZE, language: str = "pt"):
+    def __init__(self, model_size: str = DEFAULT_MODEL_SIZE, language: str = "pt",
+                 vocabulary=None, vocabulary_enabled: bool = True):
         self.model_size = model_size if model_size in MODEL_SIZES else DEFAULT_MODEL_SIZE
         self.language = language
+        self.vocabulary_filter = VocabularyFilter(vocabulary, enabled=vocabulary_enabled)
         self._model = None
         self._device = "cpu"
         self._lock = threading.Lock()
@@ -103,6 +107,9 @@ class LocalTranscriber:
         return self._model
 
     def _run(self, model, audio):
+        prompt = self.vocabulary_filter.whisper_prompt(
+            "Transcreva em português do Brasil com pontuação correta e sem hesitações."
+        )
         segments, _info = model.transcribe(
             audio,
             language=self.language,
@@ -110,10 +117,11 @@ class LocalTranscriber:
             temperature=0.0,
             condition_on_previous_text=False,
             vad_filter=True,
-            initial_prompt="Transcreva em português do Brasil com pontuação correta e sem hesitações.",
+            initial_prompt=prompt,
         )
         # O gerador é lazy: erros de CUDA só afloram ao consumi-lo.
-        return " ".join(seg.text.strip() for seg in segments).strip()
+        text = " ".join(seg.text.strip() for seg in segments).strip()
+        return self.vocabulary_filter.apply(text)
 
     def preload(self):
         """Carrega o modelo antecipadamente para o primeiro ditado não ter atraso."""

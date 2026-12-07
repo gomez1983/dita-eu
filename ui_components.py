@@ -151,6 +151,8 @@ def stylesheet(theme):
         QLabel#SectionTitle {{ font-family: '{head}'; font-size: 15px; font-weight: 700; }}
         QLabel#CardHeading {{ font-family: '{head}'; font-size: 16px; font-weight: 700; }}
         QLabel#CardTitle {{ font-size: 13px; font-weight: 600; }}
+        QLabel#VocabTerm {{ font-size: 13px; font-weight: 600; color: {c['text']}; }}
+        QLabel#VocabAliases {{ color: {c['muted']}; font-family: '{mono}'; font-size: 11px; }}
         QLabel#BadgeText {{ font-size: 12px; font-weight: 500; }}
         QLabel#SubtitleLabel, QLabel#HintLabel, QLabel#CardDesc {{
             color: {c['muted']}; font-size: 12px; font-weight: 400;
@@ -212,6 +214,16 @@ def stylesheet(theme):
         QPushButton#SecondaryBtn:hover {{ background: {c['hover']}; border-color: {c['accent']}; }}
         QPushButton#SecondaryBtn:focus {{ border: 1px solid {c['accent']}; }}
         QPushButton#SecondaryBtn:disabled {{ color: {c['muted']}; background: {c['field']}; }}
+        QPushButton#VocabActionBtn {{ background: {c['field']}; color: {c['muted']};
+            border: 1px solid {c['field_border']}; border-radius: 6px; padding: 4px 9px;
+            font-size: 11px; font-weight: 600; }}
+        QPushButton#VocabActionBtn:hover {{ background: {c['hover']}; color: {c['text']};
+            border-color: {c['accent']}; }}
+        QPushButton#VocabRemoveBtn {{ background: transparent; color: {c['muted']};
+            border: 1px solid transparent; border-radius: 6px; padding: 0px;
+            font-size: 15px; font-weight: 700; }}
+        QPushButton#VocabRemoveBtn:hover {{ background: {c['hover']}; color: {c['text']};
+            border-color: {c['field_border']}; }}
         QPushButton#CollapseEdgeBtn {{ background: {c['field']}; color: {c['text']};
             border: 1px solid {c['field_border']}; border-radius: 8px;
             padding: 0px 12px; font-size: 13px; font-weight: 600; }}
@@ -262,6 +274,7 @@ _PATHS = {
     "disk": '<rect x="3" y="14" width="18" height="7" rx="2"/><path d="M5 14 7.5 4h9L19 14M7 17.5h.01M10.5 17.5h.01"/>',
     "check_circle": '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>',
     "download": '<path d="M12 3v12M7 11l5 5 5-5M5 21h14"/>',
+    "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/>',
 }
 _svg_cache = {}
 

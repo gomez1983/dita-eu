@@ -106,7 +106,9 @@ class DictationApp(QtCore.QObject):
             groq_api_key=self.config.get("groq_api_key", ""),
             gemini_api_key=self.config.get("gemini_api_key", ""),
             gemini_model=self.config.get("gemini_model", "gemini-flash-lite-latest"),
-            local_model_size=self.config.get("local_model_size", "base")
+            local_model_size=self.config.get("local_model_size", "base"),
+            vocabulary=self.config.get("vocabulary", []),
+            vocabulary_enabled=self.config.get("vocabulary_enabled", True),
         )
         self.engine.preload_local()
 
@@ -319,7 +321,9 @@ class DictationApp(QtCore.QObject):
             groq_api_key=self.config.get("groq_api_key", ""),
             gemini_api_key=self.config.get("gemini_api_key", ""),
             gemini_model=self.config.get("gemini_model", "gemini-flash-lite-latest"),
-            local_model_size=self.config.get("local_model_size", "base")
+            local_model_size=self.config.get("local_model_size", "base"),
+            vocabulary=self.config.get("vocabulary", []),
+            vocabulary_enabled=self.config.get("vocabulary_enabled", True),
         )
         self.engine.preload_local()
 

@@ -7,6 +7,7 @@ from pynput import keyboard
 
 import config_manager
 import local_transcriber
+import vocabulary
 from ui_components import (AdaptiveGrid, ChoiceGroup, ComboBox, FlowLayout, HeroCard, LineIcon,
                            OptionCard, ReadyVisual, ThemeSelector, effects, font_family, mix,
                            palette, stylesheet)
@@ -248,6 +249,13 @@ class SettingsWindow(QtWidgets.QWidget):
     def __init__(self, config, icon_path=None, icon_white_path=None, icon_dark_path=None, is_windows=None):
         super().__init__()
         self.config = config.copy()
+        self.config["vocabulary_enabled"] = bool(self.config.get("vocabulary_enabled", True))
+        if "vocabulary" in self.config:
+            self.config["vocabulary"] = vocabulary.normalize_vocabulary(self.config.get("vocabulary"))
+        else:
+            self.config["vocabulary"] = vocabulary.default_vocabulary()
+        self._editing_vocab_index = None
+        self._vocab_rows = []
         self.icon_white_path = icon_white_path or icon_path
         self.icon_dark_path = icon_dark_path or icon_path
         self._is_windows_platform = (sys.platform == "win32") if is_windows is None else bool(is_windows)
@@ -439,9 +447,10 @@ class SettingsWindow(QtWidgets.QWidget):
 
         self.engine_card = self._build_engine_card()
         self.mic_card = self._build_mic_card()
+        self.vocab_card = self._build_vocab_card()
         self.trans_card = self._build_translation_card()
         self.input_card = self._build_input_card()
-        self._cards = [self.engine_card, self.mic_card, self.trans_card, self.input_card]
+        self._cards = [self.engine_card, self.mic_card, self.vocab_card, self.trans_card, self.input_card]
 
         scroll_area.setWidget(content_widget)
         root_layout.addWidget(scroll_area, 1)
@@ -586,6 +595,102 @@ class SettingsWindow(QtWidgets.QWidget):
         self.mic_combo.setMinimumContentsLength(10)
         self._populate_microphones()
         body.addWidget(self.mic_combo)
+        return card
+
+    def _build_vocab_card(self):
+        card, body = self._make_card(
+            "Vocabulário e correções",
+            "Nomes próprios e termos específicos corrigidos no ditado e no Voice Transform",
+            "book",
+        )
+
+        # Cabeçalho interno com toggle e contador de termos ativos
+        enabled = bool(self.config.get("vocabulary_enabled", True))
+        self.vocab_enabled_switch = ToggleSwitch(self, enabled, self.current_theme)
+        self.vocab_enabled_switch.setAccessibleName("Ativar vocabulário personalizado")
+        self.vocab_count_badge = QtWidgets.QLabel("")
+        self.vocab_count_badge.setObjectName("MonoBadge")
+
+        toggle_box, toggle_layout = self._inner_card((14, 12, 14, 12), 8)
+        top = QtWidgets.QHBoxLayout()
+        top.setSpacing(10)
+        texts = QtWidgets.QVBoxLayout()
+        texts.setSpacing(2)
+        title_line = QtWidgets.QHBoxLayout()
+        title_line.setSpacing(8)
+        title_line.addWidget(self._text("Ativar correções automáticas", "CardTitle"))
+        title_line.addWidget(self.vocab_count_badge, 0, QtCore.Qt.AlignVCenter)
+        title_line.addStretch(1)
+        texts.addLayout(title_line)
+        texts.addWidget(self._text(
+            "Guia o reconhecedor de voz e corrige variações conhecidas após transcrever",
+            "HintLabel",
+        ))
+        top.addLayout(texts, 1)
+        top.addWidget(self.vocab_enabled_switch, 0, QtCore.Qt.AlignVCenter)
+        toggle_layout.addLayout(top)
+        body.addWidget(toggle_box)
+
+        # Corpo expansível (oculto quando o toggle está desligado)
+        self.vocab_body = QtWidgets.QWidget()
+        vocab_body_layout = QtWidgets.QVBoxLayout(self.vocab_body)
+        vocab_body_layout.setContentsMargins(0, 0, 0, 0)
+        vocab_body_layout.setSpacing(10)
+
+        # Formulário inline de adicionar / editar
+        form_box, form_layout = self._inner_card((14, 12, 14, 12), 8)
+        form_layout.addWidget(self._field_label("Palavra correta"))
+        self.vocab_term_input = QtWidgets.QLineEdit()
+        self.vocab_term_input.setPlaceholderText("Ex.: Prytter, Gleibson, Ajinomoto")
+        self.vocab_term_input.setMinimumWidth(0)
+        self.vocab_term_input.setAccessibleName("Palavra correta")
+        self.vocab_term_input.returnPressed.connect(self._save_vocab_entry)
+        form_layout.addWidget(self.vocab_term_input)
+
+        form_layout.addWidget(self._field_label("Corrigir quando ouvir (opcional)"))
+        self.vocab_aliases_input = QtWidgets.QLineEdit()
+        self.vocab_aliases_input.setPlaceholderText("Separado por vírgula — ex.: prater, priter, praiter")
+        self.vocab_aliases_input.setMinimumWidth(0)
+        self.vocab_aliases_input.setAccessibleName("Variações erradas para corrigir")
+        self.vocab_aliases_input.returnPressed.connect(self._save_vocab_entry)
+        form_layout.addWidget(self.vocab_aliases_input)
+
+        actions = QtWidgets.QHBoxLayout()
+        actions.setSpacing(8)
+        self.btn_vocab_reset = QtWidgets.QPushButton("Padrões")
+        self.btn_vocab_reset.setObjectName("SecondaryBtn")
+        self.btn_vocab_reset.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.btn_vocab_reset.setToolTip("Restaurar os termos pré-configurados")
+        self.btn_vocab_reset.clicked.connect(self._reset_vocab_defaults)
+        actions.addWidget(self.btn_vocab_reset)
+        actions.addStretch(1)
+
+        self.btn_vocab_cancel = QtWidgets.QPushButton("Cancelar")
+        self.btn_vocab_cancel.setObjectName("SecondaryBtn")
+        self.btn_vocab_cancel.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.btn_vocab_cancel.clicked.connect(self._cancel_vocab_edit)
+        self.btn_vocab_cancel.hide()
+        actions.addWidget(self.btn_vocab_cancel)
+
+        self.btn_vocab_add = QtWidgets.QPushButton("+ Adicionar")
+        self.btn_vocab_add.setObjectName("SecondaryBtn")
+        self.btn_vocab_add.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.btn_vocab_add.clicked.connect(self._save_vocab_entry)
+        actions.addWidget(self.btn_vocab_add)
+        form_layout.addLayout(actions)
+
+        vocab_body_layout.addWidget(form_box)
+
+        # Lista de termos cadastrados
+        self.vocab_list_widget = QtWidgets.QWidget()
+        self.vocab_list_layout = QtWidgets.QVBoxLayout(self.vocab_list_widget)
+        self.vocab_list_layout.setContentsMargins(0, 0, 0, 0)
+        self.vocab_list_layout.setSpacing(6)
+        vocab_body_layout.addWidget(self.vocab_list_widget)
+
+        body.addWidget(self.vocab_body)
+        self.vocab_body.setVisible(enabled)
+        self._rebuild_vocab_list()
         return card
 
     def _build_translation_card(self):
@@ -861,6 +966,7 @@ class SettingsWindow(QtWidgets.QWidget):
         self.mic_combo.currentIndexChanged.connect(self._on_field_changed)
         self.hud_spin.valueChanged.connect(self._on_field_changed)
         self.autostart_switch.toggled.connect(self._on_field_changed)
+        self.vocab_enabled_switch.toggled.connect(self._on_vocab_enabled_toggled)
         for widget, name in ((self.engine_combo, "Motor de transcrição"),
                              (self.trans_combo, "Tradução"), (self.theme_combo, "Tema"),
                              (self.mic_combo, "Microfone de entrada"),
@@ -876,7 +982,7 @@ class SettingsWindow(QtWidgets.QWidget):
             while layout.count():
                 layout.takeAt(0)
         if self._wide_layout:
-            left, right = self._cards[:2], self._cards[2:]
+            left, right = self._cards[:3], self._cards[3:]
         else:
             left, right = self._cards, []
         for card in left:
@@ -992,6 +1098,141 @@ class SettingsWindow(QtWidgets.QWidget):
         if hasattr(self, "btn_collapse_edge"):
             self.btn_collapse_edge.setVisible(self._is_windows_platform and enabled)
         self._on_field_changed()
+
+    def _on_vocab_enabled_toggled(self, enabled):
+        enabled = bool(enabled)
+        self.config["vocabulary_enabled"] = enabled
+        self.vocab_body.setVisible(enabled)
+        self._update_vocab_badge()
+        self._on_field_changed()
+
+    def _update_vocab_badge(self):
+        entries = self.config.get("vocabulary", [])
+        if not self.vocab_enabled_switch.isChecked():
+            self.vocab_count_badge.setText("Desativado")
+            return
+        count = len(entries)
+        self.vocab_count_badge.setText("1 termo" if count == 1 else f"{count} termos")
+
+    def _rebuild_vocab_list(self):
+        while self.vocab_list_layout.count():
+            item = self.vocab_list_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._vocab_rows = []
+
+        entries = self.config.get("vocabulary", [])
+        self._update_vocab_badge()
+
+        if not entries:
+            empty_box, empty_layout = self._inner_card((12, 10, 12, 10), 4)
+            empty_layout.addWidget(self._text(
+                "Nenhum termo cadastrado. Adicione uma palavra acima.",
+                "HintLabel",
+            ))
+            self.vocab_list_layout.addWidget(empty_box)
+            return
+
+        for idx, entry in enumerate(entries):
+            row_box, row_outer = self._inner_card((12, 9, 10, 9), 0)
+            row = QtWidgets.QHBoxLayout()
+            row.setSpacing(8)
+
+            info = QtWidgets.QVBoxLayout()
+            info.setSpacing(2)
+            term_label = self._text(entry["term"], "VocabTerm")
+            info.addWidget(term_label)
+            aliases = entry.get("aliases") or []
+            alias_text = (
+                f"← {', '.join(aliases)}"
+                if aliases else "Dica fonética para o motor"
+            )
+            alias_label = self._text(alias_text, "VocabAliases")
+            info.addWidget(alias_label)
+            row.addLayout(info, 1)
+
+            btn_edit = QtWidgets.QPushButton("Editar")
+            btn_edit.setObjectName("VocabActionBtn")
+            btn_edit.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            btn_edit.setAccessibleName(f"Editar {entry['term']}")
+            btn_edit.clicked.connect(lambda _checked=False, i=idx: self._edit_vocab_entry(i))
+            row.addWidget(btn_edit, 0, QtCore.Qt.AlignVCenter)
+
+            btn_remove = QtWidgets.QPushButton("×")
+            btn_remove.setObjectName("VocabRemoveBtn")
+            btn_remove.setFixedSize(28, 28)
+            btn_remove.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            btn_remove.setToolTip(f"Remover {entry['term']}")
+            btn_remove.setAccessibleName(f"Remover {entry['term']}")
+            btn_remove.clicked.connect(lambda _checked=False, i=idx: self._remove_vocab_entry(i))
+            row.addWidget(btn_remove, 0, QtCore.Qt.AlignVCenter)
+
+            row_outer.addLayout(row)
+            self.vocab_list_layout.addWidget(row_box)
+            self._vocab_rows.append((row_box, btn_edit, btn_remove))
+
+    def _edit_vocab_entry(self, index: int):
+        entries = self.config.get("vocabulary", [])
+        if not (0 <= index < len(entries)):
+            return
+        entry = entries[index]
+        self._editing_vocab_index = index
+        self.vocab_term_input.setText(entry["term"])
+        self.vocab_aliases_input.setText(", ".join(entry.get("aliases") or []))
+        self.btn_vocab_add.setText("Salvar")
+        self.btn_vocab_cancel.show()
+        self.vocab_term_input.setFocus()
+
+    def _cancel_vocab_edit(self):
+        self._editing_vocab_index = None
+        self.vocab_term_input.clear()
+        self.vocab_aliases_input.clear()
+        self.btn_vocab_add.setText("+ Adicionar")
+        self.btn_vocab_cancel.hide()
+
+    def _save_vocab_entry(self):
+        term = vocabulary.normalize_vocabulary([{"term": self.vocab_term_input.text(), "aliases": []}])
+        if not term:
+            self.vocab_term_input.setFocus()
+            return
+        clean_term = term[0]["term"]
+        term_key = vocabulary.fold_text(clean_term)
+        aliases = [
+            a for a in vocabulary.parse_aliases(self.vocab_aliases_input.text())
+            if vocabulary.fold_text(a) != term_key
+        ]
+
+        entries = list(self.config.get("vocabulary", []))
+        if self._editing_vocab_index is not None and 0 <= self._editing_vocab_index < len(entries):
+            entries[self._editing_vocab_index] = {"term": clean_term, "aliases": aliases}
+        else:
+            entries.append({"term": clean_term, "aliases": aliases})
+
+        self.config["vocabulary"] = vocabulary.normalize_vocabulary(entries)
+        self._cancel_vocab_edit()
+        self._rebuild_vocab_list()
+        self._save_settings(feedback=False)
+
+    def _remove_vocab_entry(self, index: int):
+        entries = list(self.config.get("vocabulary", []))
+        if not (0 <= index < len(entries)):
+            return
+        entries.pop(index)
+        self.config["vocabulary"] = entries
+        if self._editing_vocab_index is not None:
+            self._cancel_vocab_edit()
+        self._rebuild_vocab_list()
+        self._save_settings(feedback=False)
+
+    def _reset_vocab_defaults(self):
+        self.config["vocabulary"] = vocabulary.default_vocabulary()
+        self._cancel_vocab_edit()
+        self._rebuild_vocab_list()
+        self._save_settings(feedback=False)
+        self.btn_vocab_reset.setText("✓ Restaurado")
+        QtCore.QTimer.singleShot(1500, lambda: self.btn_vocab_reset.setText("Padrões"))
 
     def _selected_edge_position(self) -> str:
         if self.edge_pos_group is not None:
@@ -1140,6 +1381,8 @@ class SettingsWindow(QtWidgets.QWidget):
         self.config["microphone_index"] = self.mic_combo.currentData()
         self.config["hud_bottom_offset"] = self.hud_spin.value()
         self.config["autostart"] = self.autostart_switch.isChecked()
+        self.config["vocabulary_enabled"] = self.vocab_enabled_switch.isChecked()
+        self.config["vocabulary"] = vocabulary.normalize_vocabulary(self.config.get("vocabulary", []))
         if self._is_windows_platform and self.edge_widget_switch is not None:
             self.config["edge_widget_enabled"] = self.edge_widget_switch.isChecked()
             self.config["edge_widget_position"] = self._selected_edge_position()
