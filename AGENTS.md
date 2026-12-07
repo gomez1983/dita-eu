@@ -20,3 +20,8 @@ Como assistente de IA trabalhando no projeto **Dita-eu**, você DEVE seguir rigo
 ## 4. Concorrência com Abas Abertas no Editor
 - Quando o usuário estiver com abas abertas no IDE, arquivos editados em disco podem ser sobrescritos pelo buffer do editor se a janela perder/ganhar foco. Tenha cautela ao instruir ou aplicar edits simultâneos em momentos de build.
 
+## 5. Entrega de Builds e Endereços Completos
+- **Sempre ao compilar uma nova versão (`.exe`)**: informe explicitamente no final da resposta o **endereço completo da pasta** onde o executável se encontra (ex.: `C:\Projetos\dita-eu\dist`) e o **caminho completo do arquivo `.exe`** gerado (ex.: `C:\Projetos\dita-eu\dist\Dita-eu.exe`).
+- **Em qualquer alteração de código concluída**: finalize listando o endereço completo dos arquivos criados ou modificados.
+
+
