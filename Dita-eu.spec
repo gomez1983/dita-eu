@@ -10,12 +10,13 @@ a = Analysis(
         ('icon.png', '.'),
         ('icon_white.png', '.'),
         ('radio-mic.svg', '.'),
+        ('fonts', 'fonts'),
         ('venv/Lib/site-packages/faster_whisper/assets', 'faster_whisper/assets')
     ],
     hiddenimports=[
         'config_manager', 'settings_ui', 'audio_recorder', 'transcriber',
         'injector', 'overlay', 'local_transcriber', 'edge_widget', 'ui_components',
-        'faster_whisper', 'onnxruntime', 'ctranslate2'
+        'vocabulary', 'faster_whisper', 'onnxruntime', 'ctranslate2'
     ],
     hookspath=[],
     hooksconfig={},

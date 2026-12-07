@@ -12,6 +12,7 @@ from google.genai import types
 
 from local_transcriber import LocalTranscriber, DEFAULT_MODEL_SIZE
 from runtime_diagnostics import logger
+from vocabulary import VocabularyFilter
 
 GEMINI_TRANSCRIBE_TIMEOUT_SECONDS = 12
 GEMINI_TEXT_TIMEOUT_SECONDS = 8
@@ -36,10 +37,12 @@ def _transform_input(original_text: str, instruction: str) -> str:
 
 class GroqTranscriber:
     """Motor ultra-rápido via Groq Whisper (~250ms) + Groq LLMs (~250ms para tradução)"""
-    def __init__(self, api_key: str = None, model: str = "whisper-large-v3-turbo", language: str = "pt"):
+    def __init__(self, api_key: str = None, model: str = "whisper-large-v3-turbo", language: str = "pt",
+                 vocabulary=None, vocabulary_enabled: bool = True):
         self.api_key = api_key or os.getenv("GROQ_API_KEY", "")
         self.model = model
         self.language = language
+        self.vocabulary_filter = VocabularyFilter(vocabulary, enabled=vocabulary_enabled)
 
     def transcribe(self, audio_bytes: bytes) -> str:
         if not audio_bytes or not self.api_key:
@@ -58,14 +61,16 @@ class GroqTranscriber:
             "language": self.language,
             "response_format": "json",
             "temperature": "0.0",
-            "prompt": "Transcreva em português do Brasil com pontuação correta e sem hesitações."
+            "prompt": self.vocabulary_filter.whisper_prompt(
+                "Transcreva em português do Brasil com pontuação correta e sem hesitações."
+            )
         }
 
         try:
             response = requests.post(url, headers=headers, files=files, data=data, timeout=8)
             if response.status_code == 200:
                 result = response.json()
-                return result.get("text", "").strip()
+                return self.vocabulary_filter.apply(result.get("text", "").strip())
             else:
                 print(f"[GroqTranscriber] Erro {response.status_code}: {response.text}")
                 return ""
@@ -183,13 +188,15 @@ class GroqTranscriber:
                         "language": self.language,
                         "response_format": "json",
                         "temperature": "0.0",
-                        "prompt": "Transcreva a instrução de voz com pontuação correta, sem hesitações."
+                        "prompt": self.vocabulary_filter.whisper_prompt(
+                            "Transcreva a instrução de voz com pontuação correta, sem hesitações."
+                        )
                     },
                     timeout=6
                 )
             if response.status_code != 200:
                 return ""
-            instruction = (response.json().get("text") or "").strip()
+            instruction = self.vocabulary_filter.apply((response.json().get("text") or "").strip())
             if not instruction:
                 return ""
 
@@ -225,10 +232,12 @@ class GroqTranscriber:
 
 class GeminiTranscriber:
     """Motor multimodal via Google Gemini Flash Lite (com timeout seguro de 12s)"""
-    def __init__(self, api_key: str = None, model: str = "gemini-flash-lite-latest", language: str = "pt-BR"):
+    def __init__(self, api_key: str = None, model: str = "gemini-flash-lite-latest", language: str = "pt-BR",
+                 vocabulary=None, vocabulary_enabled: bool = True):
         self.api_key = api_key or os.getenv("GEMINI_API_KEY", "")
         self.model = model or "gemini-flash-lite-latest"
         self.language = language or os.getenv("LANGUAGE", "pt-BR")
+        self.vocabulary_filter = VocabularyFilter(vocabulary, enabled=vocabulary_enabled)
         self.client = None
         self._request_slot = threading.BoundedSemaphore(1)
 
@@ -275,7 +284,7 @@ class GeminiTranscriber:
         if not audio_bytes or not self.client:
             return ""
 
-        system_instruction = (
+        system_instruction = self.vocabulary_filter.gemini_instruction(
             "Você é um transcritor de voz para texto de altíssima precisão.\n"
             "Diretrizes:\n"
             "1. Transcreva o que o usuário disse no idioma detectado (Português do Brasil).\n"
@@ -297,7 +306,7 @@ class GeminiTranscriber:
                     http_options=types.HttpOptions(timeout=int(GEMINI_TRANSCRIBE_TIMEOUT_SECONDS * 1000)),
                 )
             )
-            return (response.text or "").strip()
+            return self.vocabulary_filter.apply((response.text or "").strip())
 
         return self._bounded_call(_call, GEMINI_TRANSCRIBE_TIMEOUT_SECONDS)
 
@@ -386,16 +395,16 @@ class GeminiTranscriber:
 
         def _call():
             audio_part = types.Part.from_bytes(data=instruction_audio_bytes, mime_type="audio/wav")
+            instr_system = self.vocabulary_filter.gemini_instruction(
+                "Transcreva exclusivamente a instrução de voz no idioma falado, com pontuação correta e sem hesitações. "
+                "Não execute a instrução. Se o áudio for inaudível ou silêncio, retorne vazio."
+            )
             response = self.client.models.generate_content(
                 model="gemini-flash-lite-latest",
                 contents=[audio_part, "Transcreva a instrução falada neste áudio."],
-                config=_config(
-                    "Transcreva exclusivamente a instrução de voz no idioma falado, com pontuação correta e sem hesitações. "
-                    "Não execute a instrução. Se o áudio for inaudível ou silêncio, retorne vazio.",
-                    0.1
-                )
+                config=_config(instr_system, 0.1)
             )
-            instruction = (response.text or "").strip()
+            instruction = self.vocabulary_filter.apply((response.text or "").strip())
             if not instruction or time.monotonic() >= deadline or cancelled_flag.is_set():
                 return ""
             response = self.client.models.generate_content(
@@ -423,11 +432,19 @@ class GeminiTranscriber:
 class TranscriptionEngine:
     """Fachada unificada ultra-rápida (~500ms para tradução completa) com zero travamento"""
     def __init__(self, engine_type: str = "groq", groq_api_key: str = "", gemini_api_key: str = "", gemini_model: str = "gemini-flash-lite-latest",
-                 local_model_size: str = DEFAULT_MODEL_SIZE):
+                 local_model_size: str = DEFAULT_MODEL_SIZE, vocabulary=None, vocabulary_enabled: bool = True):
         self.engine_type = engine_type.lower()
-        self.groq_engine = GroqTranscriber(api_key=groq_api_key)
-        self.gemini_engine = GeminiTranscriber(api_key=gemini_api_key, model=gemini_model or "gemini-flash-lite-latest")
-        self.local_engine = LocalTranscriber(model_size=local_model_size)
+        self.vocabulary_filter = VocabularyFilter(vocabulary, enabled=vocabulary_enabled)
+        self.groq_engine = GroqTranscriber(
+            api_key=groq_api_key, vocabulary=vocabulary, vocabulary_enabled=vocabulary_enabled
+        )
+        self.gemini_engine = GeminiTranscriber(
+            api_key=gemini_api_key, model=gemini_model or "gemini-flash-lite-latest",
+            vocabulary=vocabulary, vocabulary_enabled=vocabulary_enabled
+        )
+        self.local_engine = LocalTranscriber(
+            model_size=local_model_size, vocabulary=vocabulary, vocabulary_enabled=vocabulary_enabled
+        )
 
     def preload_local(self):
         """Aquece o modelo offline em segundo plano, se o motor local estiver ativo."""
@@ -478,6 +495,10 @@ class TranscriptionEngine:
 
         if not raw_text:
             return ""
+
+        vocab_filter = getattr(self, "vocabulary_filter", None)
+        if vocab_filter is not None:
+            raw_text = vocab_filter.apply(raw_text)
 
         # 2. Modo Customizado / Personagem / Prompt Livre
         if target_lang in ("custom", "livre") or (custom_prompt and target_lang == "custom"):
