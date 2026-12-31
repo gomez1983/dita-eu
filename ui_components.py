@@ -461,6 +461,9 @@ class ChoiceGroup(QtCore.QObject):
 
 class ComboBox(QtWidgets.QComboBox):
     """A consistent chevron, including when Qt uses a non-native platform style."""
+    def wheelEvent(self, event):
+        event.ignore()
+
     def paintEvent(self, event):
         super().paintEvent(event)
         p = QtGui.QPainter(self)
