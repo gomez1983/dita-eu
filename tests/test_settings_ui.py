@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt5 import QtGui, QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
 import config_manager
 from settings_ui import SettingsWindow
 
@@ -77,6 +77,56 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue(self.window.rect().contains(self.window.btn_save.geometry()))
         self.assertGreater(self.window.scroll_area.verticalScrollBar().maximum(), 0)
         self.assertEqual(self.window.scroll_area.horizontalScrollBar().maximum(), 0)
+
+    def test_wheel_over_combo_boxes_does_not_change_selection_and_scrolls_page(self):
+        self.window.resize(600, 570)
+        self.app.processEvents()
+        self.window.mic_combo.addItem("Mic B", 1)
+
+        combos = self.window.findChildren(QtWidgets.QComboBox)
+        self.assertGreaterEqual(len(combos), 3)
+
+        for combo in combos:
+            if combo.count() < 2:
+                continue
+            combo.setCurrentIndex(0)
+            combo.setFocus()
+            event = QtGui.QWheelEvent(
+                QtCore.QPointF(10, 10),
+                QtCore.QPointF(10, 10),
+                QtCore.QPoint(0, 0),
+                QtCore.QPoint(0, -120),
+                -120,
+                QtCore.Qt.Vertical,
+                QtCore.Qt.NoButton,
+                QtCore.Qt.NoModifier,
+            )
+            QtWidgets.QApplication.sendEvent(combo, event)
+            self.assertEqual(combo.currentIndex(), 0, f"ComboBox {combo.objectName()} mudou com wheelEvent")
+            self.assertFalse(event.isAccepted(), f"ComboBox {combo.objectName()} aceitou wheelEvent")
+
+        bar = self.window.scroll_area.verticalScrollBar()
+        bar.setValue(0)
+        self.assertGreater(bar.maximum(), 0)
+        event = QtGui.QWheelEvent(
+            QtCore.QPointF(10, 10),
+            QtCore.QPointF(10, 10),
+            QtCore.QPoint(0, 0),
+            QtCore.QPoint(0, -120),
+            -120,
+            QtCore.Qt.Vertical,
+            QtCore.Qt.NoButton,
+            QtCore.Qt.NoModifier,
+        )
+        target = self.window.engine_combo
+        while target is not None:
+            QtWidgets.QApplication.sendEvent(target, event)
+            if event.isAccepted():
+                break
+            target = target.parentWidget()
+        self.assertEqual(self.window.engine_combo.currentIndex(), 0)
+        self.assertTrue(event.isAccepted())
+        self.assertGreater(bar.value(), 0)
 
 
 if __name__ == "__main__":

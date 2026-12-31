@@ -1,7 +1,10 @@
+import copy
 import json
 import os
 import winreg
 import sys
+
+import vocabulary
 
 def get_base_dir() -> str:
     """Retorna o diretório base onde o aplicativo reside (mesmo congelado com PyInstaller)."""
@@ -99,7 +102,9 @@ DEFAULT_CONFIG = {
     "translation_target": "original",  # "original", "en", "es", "fr", "de", "it", "custom"
     "custom_preset": "email_prytter",
     "custom_prompt": PRESET_PROMPTS["email_prytter"],
-    "custom_prompts": {}
+    "custom_prompts": {},
+    "vocabulary_enabled": True,
+    "vocabulary": vocabulary.default_vocabulary(),
 }
 
 def get_preset_prompt(config: dict, preset_key: str) -> str:
@@ -122,7 +127,7 @@ def load_config() -> dict:
         except Exception:
             pass
 
-    config = DEFAULT_CONFIG.copy()
+    config = copy.deepcopy(DEFAULT_CONFIG)
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -148,6 +153,11 @@ def load_config() -> dict:
     config["theme"] = normalize_theme(config.get("theme", "dark"))
     config["edge_widget_enabled"] = bool(config.get("edge_widget_enabled", False))
     config["edge_widget_position"] = normalize_edge_position(config.get("edge_widget_position", "middle"))
+    config["vocabulary_enabled"] = bool(config.get("vocabulary_enabled", True))
+    if "vocabulary" in config:
+        config["vocabulary"] = vocabulary.normalize_vocabulary(config.get("vocabulary"))
+    else:
+        config["vocabulary"] = vocabulary.default_vocabulary()
 
     return config
 
@@ -164,6 +174,11 @@ def save_config(config: dict):
     config["theme"] = normalize_theme(config.get("theme", "dark"))
     config["edge_widget_enabled"] = bool(config.get("edge_widget_enabled", False))
     config["edge_widget_position"] = normalize_edge_position(config.get("edge_widget_position", "middle"))
+    config["vocabulary_enabled"] = bool(config.get("vocabulary_enabled", True))
+    if "vocabulary" in config:
+        config["vocabulary"] = vocabulary.normalize_vocabulary(config.get("vocabulary"))
+    else:
+        config["vocabulary"] = vocabulary.default_vocabulary()
 
     try:
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
